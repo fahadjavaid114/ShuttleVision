@@ -6,7 +6,6 @@ const RallyChart = lazy(() => import("./RallyChart"));
 import {
   Activity,
   Upload,
-  Download,
   Play,
   Pause,
   StepBack,
@@ -33,15 +32,9 @@ import {
 } from "./model";
 import { Court } from "./Court";
 import { scan, project } from "./tracking";
+import { identify } from "./shirts";
 import "./style.css";
 
-function save(name: string, content: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([content]));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
 const sides = [0, 1] as const;
 function App() {
   const [m, set] = useState<Match>(demo);
@@ -49,6 +42,49 @@ function App() {
   const marks = m.shuttleMarks ?? [];
   const [file, choose] = useState<File>();
   const [url, source] = useState("");
+  const [reading, read] = useState(false);
+  useEffect(() => {
+    if (!url) return;
+    const controller = new AbortController();
+    read(true);
+    identify(url, controller.signal)
+      .then((shirts) => {
+        if (!controller.signal.aborted) set((old) => ({ ...old, shirts }));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          warn(
+            "Could not identify shirts. Edit player descriptions with the pencil.",
+          );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) read(false);
+      });
+    return () => controller.abort();
+  }, [url]);
+  function description(id: Side) {
+    const end = id === 0 ? "Far end" : "Near end";
+    const shirt = m.shirts?.[id];
+    const same = shirt && shirt === m.shirts?.[1 - id];
+    return (
+      m.descriptions?.[id] ||
+      (shirt
+        ? shirt + " shirt" + (same ? " · " + end + " start" : "")
+        : end + " start")
+    );
+  }
+  function rename(id: Side) {
+    const result = prompt(
+      "Describe Player " + (id + 1) + " (clear to restore automatic label)",
+      description(id),
+    );
+    if (result === null) return;
+    set((old) => {
+      const descriptions = [...(old.descriptions ?? ["", ""])];
+      descriptions[id] = result.trim().slice(0, 36);
+      return { ...old, descriptions };
+    });
+  }
   const [t, time] = useState(0);
   const [duration, length] = useState(121);
   const [playing, play] = useState(false);
@@ -77,7 +113,7 @@ function App() {
       try {
         localStorage.setItem(key, JSON.stringify(m));
       } catch {
-        warn("Browser storage full. Export JSON before leaving.");
+        warn("Browser storage full. Changes could not be saved.");
       }
   }, [key, m]);
   useEffect(() => {
@@ -200,31 +236,6 @@ function App() {
           Shuttle<span>Vision</span>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <button onClick={() => save("match.json", JSON.stringify(m))}>
-            <Download />
-            JSON
-          </button>
-          <button
-            onClick={() =>
-              save(
-                "rallies.csv",
-                [
-                  "rally,start_s,end_s,shots,winner",
-                  ...m.rallies.map((r, i) =>
-                    [
-                      i + 1,
-                      r.start,
-                      r.end,
-                      m.shots.filter((s) => at(m, s.t) === i).length,
-                      r.winner === undefined ? "" : "P" + (r.winner + 1),
-                    ].join(","),
-                  ),
-                ].join("\n"),
-              )
-            }
-          >
-            CSV
-          </button>
           <label className="primary">
             <Upload />
             Open video
@@ -249,14 +260,29 @@ function App() {
           </small>
           <h1>{file?.name ?? "Match review"}</h1>
         </div>
-        <div className="flex gap-5">
+        <div className="flex gap-3 flex-wrap">
           {sides.map((id) => (
-            <strong key={id} className={"p" + id}>
-              P{id + 1}　{m.rallies.filter((r) => r.winner === id).length}
-            </strong>
+            <button
+              key={id}
+              className={"p" + id}
+              title="Edit player description"
+              onClick={() => rename(id)}
+            >
+              Player {id + 1} ({description(id)}){" "}
+              <strong>{m.rallies.filter((r) => r.winner === id).length}</strong>
+              <Pencil />
+            </button>
           ))}
         </div>
       </div>
+      {file && (
+        <small className="block mb-3">
+          {reading
+            ? "Checking shirt colors…"
+            : "Shirt colors are estimates. Select a player to edit."}{" "}
+          P1 starts far, P2 starts near.
+        </small>
+      )}
       {error && (
         <button className="error" onClick={() => warn("")}>
           {error} ×
@@ -479,8 +505,11 @@ function App() {
                 value={side}
                 onChange={(e) => player(+e.target.value as Side)}
               >
-                <option value={0}>P1</option>
-                <option value={1}>P2</option>
+                {sides.map((id) => (
+                  <option value={id} key={id}>
+                    P{id + 1} ({description(id)})
+                  </option>
+                ))}
               </select>
               <select value={type} onChange={(e) => label(e.target.value)}>
                 {types.map((x) => (
@@ -617,6 +646,7 @@ function App() {
                   </button>
                   <select
                     title="Confirmed winner"
+                    style={{ maxWidth: 72 }}
                     value={r.winner ?? ""}
                     onChange={(e) =>
                       set({
@@ -636,8 +666,11 @@ function App() {
                     }
                   >
                     <option value="">—</option>
-                    <option value="0">P1</option>
-                    <option value="1">P2</option>
+                    {sides.map((id) => (
+                      <option key={id} value={id}>
+                        P{id + 1} ({description(id)})
+                      </option>
+                    ))}
                   </select>
                   <button title="Edit times" onClick={() => edit(i)}>
                     <Pencil />
@@ -750,7 +783,9 @@ function App() {
           const { positions, distance, seconds } = measure(m, m.frames, id);
           return (
             <article key={id} className="pad">
-              <h2 className={"p" + id}>Player {id + 1}</h2>
+              <h2 className={"p" + id}>
+                Player {id + 1} ({description(id)})
+              </h2>
               <p>
                 {seconds
                   ? distance.toFixed(1) +
@@ -793,7 +828,7 @@ function App() {
       )}
       <footer>
         {file
-          ? "Events save in this browser for the same file. Export JSON for a backup."
+          ? "Events save in this browser for the same file."
           : "Simulated data for exploration. Open a recording to begin your own log."}{" "}
         Scores count confirmed rally wins.
       </footer>

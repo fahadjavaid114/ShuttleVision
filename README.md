@@ -6,7 +6,7 @@ The React client runs on Vercel. Video analysis runs locally, with an optional P
 
 ## [Open the dashboard](https://shuttlevision-fahad.vercel.app)
 
-The starting match is a simulation. Open a local singles video to start an empty log. The hosted app processes the recording in your browser. It stores events and position samples in local storage under the file name, size and modification time. Reopening the same file in the same browser restores the log. Export before clearing browser data.
+The starting match is a simulation. Open a local singles video to start an empty log. The hosted app processes the recording in your browser. It stores events and position samples in local storage under the file name, size and modification time. Reopening the same file in the same browser restores the log. Clearing site data removes saved matches.
 
 ### Review a recording
 
@@ -16,7 +16,7 @@ The starting match is a simulation. Open a local singles video to start an empty
 4. Mark each rally from its start to its end. Click a rally or duration bar to seek, use the pencil to edit times and enter a winner when confirmed. The totals count recorded wins across the video. An unassigned winner contributes to neither total.
 5. Use **Log shot** at contact and edit the player or type in the Shots tab. Each shot belongs to the rally containing its timestamp, including the start and excluding the end. Removing a rally keeps its shots in the log.
 6. Use **Mark shuttle** on paused frames. The step controls move by 40 ms. Dots show manually recorded image positions from the last 650 ms. The shuttle is airborne so its image position is not projected onto the floor.
-7. Download CSV for one row per rally or JSON for all events and positions. Exports are for downstream analysis. The app currently restores only the browser copy.
+The app estimates shirt colors from the first few seconds. Select a player label to correct it. If the colors match or detection is unclear, use the starting ends to tell players apart.
 
 ### How to interpret movement
 
