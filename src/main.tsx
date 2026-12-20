@@ -45,6 +45,8 @@ function save(name: string, content: string) {
 const sides = [0, 1] as const;
 function App() {
   const [m, set] = useState<Match>(demo);
+  const [marking, annotate] = useState(false);
+  const marks = m.shuttleMarks ?? [];
   const [file, choose] = useState<File>();
   const [url, source] = useState("");
   const [t, time] = useState(0);
@@ -119,6 +121,7 @@ function App() {
     }
   }
   function open(f: File) {
+    annotate(false);
     pause();
     mark(undefined);
     setCal(undefined);
@@ -156,7 +159,12 @@ function App() {
           throw Error("Local tracker failed. Check the Python terminal.");
         frames = await response.json();
       } else frames = await scan(url, m.corners, status, controller.signal);
-      if (!controller.signal.aborted) set((old) => ({ ...old, frames }));
+      if (!controller.signal.aborted)
+        set((old) => ({
+          ...old,
+          frames,
+          engine: local ? "YOLO" : "EfficientDet",
+        }));
     } catch (e) {
       if (!controller.signal.aborted) warn(String(e));
     } finally {
@@ -262,8 +270,24 @@ function App() {
                 <div
                   className="film"
                   onClick={(e) => {
-                    if (!cal) return;
                     const rect = e.currentTarget.getBoundingClientRect();
+                    if (!cal) {
+                      if (marking) {
+                        pause();
+                        const point: Point = [
+                          (e.clientX - rect.left) / rect.width,
+                          (e.clientY - rect.top) / rect.height,
+                        ];
+                        set({
+                          ...m,
+                          shuttleMarks: [
+                            ...marks.filter((v) => Math.abs(v.t - t) > 0.005),
+                            { t, point },
+                          ].sort((a, b) => a.t - b.t),
+                        });
+                      }
+                      return;
+                    }
                     const next: Point[] = [
                       ...cal,
                       [
@@ -274,7 +298,12 @@ function App() {
                     if (next.length === 4) {
                       try {
                         project(next);
-                        set({ ...m, corners: next, frames: [] });
+                        set({
+                          ...m,
+                          corners: next,
+                          frames: [],
+                          engine: undefined,
+                        });
                         setCal(undefined);
                         warn("");
                       } catch (e) {
@@ -294,6 +323,19 @@ function App() {
                     onError={() => warn("Unsupported video. Try H.264 MP4.")}
                   />
                   {!cal && m.corners.length === 4 && <Overlay m={m} t={t} />}
+                  {marks
+                    .filter((v) => v.t <= t + 0.005 && v.t > t - 0.65)
+                    .map((v) => (
+                      <span
+                        key={v.t}
+                        className="absolute pointer-events-none bg-white rounded-full size-3 border border-black -translate-1/2"
+                        style={{
+                          left: v.point[0] * 100 + "%",
+                          top: v.point[1] * 100 + "%",
+                          opacity: 1 - (t - v.t) / 0.65,
+                        }}
+                      />
+                    ))}
                   {(cal ?? m.corners).map(([x, y], i) => (
                     <b
                       className="dot"
@@ -309,6 +351,54 @@ function App() {
               )}
             </div>
             <div className="controls">
+              {file && (
+                <div className="row mb-3">
+                  <button
+                    disabled={!!cal}
+                    className={marking ? "chosen" : ""}
+                    onClick={() => {
+                      pause();
+                      annotate(!marking);
+                    }}
+                  >
+                    {marking ? "Finish marking" : "Mark shuttle"}
+                  </button>
+                  {marking && (
+                    <small>Click the shuttle on each paused frame.</small>
+                  )}
+                  {marks.length > 0 && (
+                    <>
+                      <select
+                        aria-label="Jump to shuttle mark"
+                        value=""
+                        onChange={(e) => jump(Number(e.target.value))}
+                      >
+                        <option disabled value="">
+                          {marks.length} marks
+                        </option>
+                        {marks.map((v) => (
+                          <option key={v.t} value={v.t}>
+                            {v.t.toFixed(3)} s
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        disabled={!marks.some((v) => Math.abs(v.t - t) < 0.005)}
+                        onClick={() =>
+                          set({
+                            ...m,
+                            shuttleMarks: marks.filter(
+                              (v) => Math.abs(v.t - t) >= 0.005,
+                            ),
+                          })
+                        }
+                      >
+                        Remove mark
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
               <input
                 aria-label="Playback position"
                 type="range"
