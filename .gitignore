@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.vercel/
+.env*
+*.pt
+*.onnx
+__pycache__/
+.venv/
+data/
+*.mp4
+*.webm
+*.tsbuildinfo
+
