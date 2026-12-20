@@ -1,6 +1,6 @@
 import { Play } from "lucide-react";
 import { clock, measure, type Match, type Side, type Rally } from "./model";
-import { Court } from "./Court";
+import { Court, heatScale } from "./Court";
 import { useMemo } from "react";
 
 export function Results({
@@ -174,16 +174,36 @@ export function Maps({ match, clip }: { match: Match; clip?: Rally }) {
   return (
     <section className="my-5">
       <h2>Where players spent time</h2>
-      <p>
-        Brighter squares show where each player spent more time. The far end is
-        on the left.
-      </p>
+      <p>Each map shows one player’s movement. The far end is on the left.</p>
       <div className="grid gap-4 md:grid-cols-2">
         {maps.map((positions, id) => (
           <article className="pad" key={id}>
             <h3 className={"p" + id}>Player {id + 1}</h3>
             {positions.length ? (
-              <Court match={match} time={0} heat={positions} />
+              <>
+                <Court match={match} time={0} heat={positions} />
+                <div
+                  className="flex flex-wrap gap-x-5 gap-y-2 text-sm"
+                  aria-label="Time spent in each square"
+                >
+                  {heatScale.map(({ color, label }) => (
+                    <span
+                      className="inline-flex items-center gap-2"
+                      key={color}
+                    >
+                      <i
+                        className="size-3 rounded-sm"
+                        style={{ backgroundColor: color }}
+                      />
+                      {label}
+                    </span>
+                  ))}
+                </div>
+                <small className="block mt-2">
+                  Colors are relative to this player’s busiest square. Unmarked
+                  areas had no detections.
+                </small>
+              </>
             ) : (
               <p>No positions found.</p>
             )}

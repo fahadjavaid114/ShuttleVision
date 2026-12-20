@@ -1,5 +1,10 @@
 import { identity, type Match, type Point } from "./model";
 const colors = ["#c1f868", "#73d9ff"];
+export const heatScale = [
+  { color: "#54df82", label: "Less time" },
+  { color: "#ffda45", label: "Moderate time" },
+  { color: "#ff514e", label: "Most time" },
+];
 export function Court({
   match,
   time,
@@ -42,9 +47,12 @@ export function Court({
               y={24 + (Math.floor(cell / 25) * 252) / 13}
               width="20"
               height={252 / 13}
-              fill="#e2fe70"
-              opacity={0.15 + (0.85 * n) / peak}
-            />
+              fill={
+                heatScale[n / peak > 2 / 3 ? 2 : n / peak > 1 / 3 ? 1 : 0].color
+              }
+            >
+              <title>About {(n / 6).toFixed(1)} seconds here</title>
+            </rect>
           ))
         : current && (
             <>
