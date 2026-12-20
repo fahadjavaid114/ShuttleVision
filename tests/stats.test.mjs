@@ -1,5 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+
+test("suppress detection jitter while accumulating slow movement", () => {
+  const frames = [0, 0.01, 0, 0.01, 0.02, 0.03].map((x, i) => ({
+    t: i / 6,
+    players: [[x, 0.2], null],
+  }));
+  assert.equal(measure(blank(), frames.slice(0, 4), 0).distance, 0);
+  assert.ok(measure(blank(), frames, 0).distance > 0.15);
+});
 import { blank, measure, validRally, identity, at } from "../src/model.ts";
 import { project } from "../src/tracking.ts";
 

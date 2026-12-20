@@ -47,6 +47,7 @@ export function measure(m: Match, frames: Frame[], id: Side) {
     seconds = 0;
   const positions: Point[] = [];
   let prev: Frame | undefined;
+  let anchor: Point | undefined;
   for (const f of frames) {
     const side = identity(m, f.t, id);
     const p = f.players[side];
@@ -61,10 +62,19 @@ export function measure(m: Match, frames: Frame[], id: Side) {
         d <= dt * 10 &&
         at(m, f.t) === at(m, prev.t)
       ) {
-        distance += d;
+        // Keep the previous anchor so small, consistent steps still accumulate.
+        anchor ??= q;
+        const travel = Math.hypot(
+          (p[0] - anchor[0]) * 5.18,
+          (p[1] - anchor[1]) * 13.4,
+        );
+        if (travel >= 0.12) {
+          distance += travel;
+          anchor = p;
+        }
         seconds += dt;
-      }
-    }
+      } else anchor = p;
+    } else anchor = p ?? undefined;
     prev = f;
   }
   return { distance, seconds, positions };
