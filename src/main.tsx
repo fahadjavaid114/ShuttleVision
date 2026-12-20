@@ -5,6 +5,7 @@ import { lazy, Suspense } from "react";
 const RallyChart = lazy(() => import("./RallyChart"));
 import {
   Activity,
+  Github,
   Upload,
   Play,
   Pause,
@@ -231,9 +232,20 @@ function App() {
   return (
     <main>
       <header>
-        <div className="brand">
-          <Activity />
-          Shuttle<span>Vision</span>
+        <div className="flex items-center gap-4">
+          <div className="brand">
+            <Activity />
+            Shuttle<span>Vision</span>
+          </div>
+          <a
+            className="inline-flex items-center gap-2 rounded-lg border border-[#354045] px-3 py-2 text-sm font-medium hover:text-[#c1f868] focus-visible:outline-[#c1f868]"
+            href="https://github.com/fahadjavaid114/ShuttleVision"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open the private ShuttleVision repository in a new tab"
+          >
+            <Github size={16} /> GitHub
+          </a>
         </div>
         <div className="flex gap-2 flex-wrap">
           <label className="primary">
