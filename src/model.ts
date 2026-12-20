@@ -5,7 +5,12 @@ export type Frame = {
   players: (Point | null)[];
   shuttle?: Point | null;
 };
-export type Rally = { start: number; end: number; winner?: Side };
+export type Rally = {
+  start: number;
+  end: number;
+  winner?: Side;
+  estimated?: boolean;
+};
 export const types = [
   "Unknown",
   "Serve",
@@ -20,6 +25,7 @@ export const types = [
 ];
 export type Shot = { t: number; side: Side; type: string };
 export type Match = {
+  analyzed?: boolean;
   shirts?: string[];
   descriptions?: string[];
   shuttleMarks?: { t: number; point: Point }[];

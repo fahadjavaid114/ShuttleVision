@@ -1,4 +1,5 @@
 import type { Frame, Point } from "./model";
+import { detectCourt } from "./courtDetection.ts";
 export function project(corners: Point[]) {
   const [a, b, c, d] = corners;
   const cross = (u: Point, v: Point, w: Point) =>
@@ -39,8 +40,8 @@ export async function scan(
   corners: Point[],
   progress: (v: number) => void,
   signal: AbortSignal,
+  onCourt: (points: Point[]) => void,
 ) {
-  const map = project(corners);
   const detector = await createDetector();
   const video = document.createElement("video");
   video.muted = true;
@@ -51,6 +52,16 @@ export async function scan(
       video.onerror = () => reject(Error("Video decode failed"));
       video.src = url;
     });
+    if (!Number.isFinite(video.duration) || video.duration <= 0)
+      throw Error("Try a recorded MP4 with a known duration.");
+    const court = corners.length ? corners : await detectCourt(video, signal);
+    signal.throwIfAborted();
+    if (!court)
+      throw Error(
+        "Couldn’t see all four corners clearly. Try a steady full-court video or adjust the corners below.",
+      );
+    const map = project(court);
+    onCourt(court);
     for (let i = 0; i / 6 < video.duration; i++) {
       signal.throwIfAborted();
       const t = i / 6;
@@ -73,7 +84,7 @@ export async function scan(
       frames.push({ t, players });
       progress(Math.round((100 * (i + 1)) / Math.ceil(video.duration * 6)));
     }
-    return frames;
+    return { frames, duration: video.duration };
   } finally {
     detector.close();
     video.removeAttribute("src");

@@ -24,7 +24,6 @@ import {
   clock,
   demo,
   identity,
-  measure,
   types,
   validRally,
   type Match,
@@ -35,10 +34,16 @@ import { Court } from "./Court";
 import { scan, project } from "./tracking";
 import { identify } from "./shirts";
 import "./style.css";
+import { Results, Maps } from "./Results";
+import { splitRallies } from "./rallies";
+import { screen } from "./geometry";
+import type { Rally } from "./model";
 
 const sides = [0, 1] as const;
 function App() {
   const [m, set] = useState<Match>(demo);
+  const [clip, selectClip] = useState<Rally>();
+  const [tools, showTools] = useState(false);
   const [marking, annotate] = useState(false);
   const marks = m.shuttleMarks ?? [];
   const [file, choose] = useState<File>();
@@ -132,7 +137,11 @@ function App() {
   }, [playing, rate, duration]);
   useEffect(() => {
     if (t >= duration) play(false);
-  }, [t, duration]);
+    if (clip && playing && t >= clip.end) {
+      pause();
+      seek(clip.end);
+    }
+  }, [t, duration, clip, playing]);
   function seek(v: number) {
     const next = Math.min(duration, Math.max(0, v));
     if (video.current) video.current.currentTime = next;
@@ -142,13 +151,24 @@ function App() {
     video.current?.pause();
     play(false);
   }
+  function playClip(r: Rally) {
+    pause();
+    selectClip(r);
+    seek(r.start);
+    void startPlayback();
+  }
   function jump(v: number) {
+    selectClip(undefined);
     pause();
     seek(v);
   }
   async function toggle() {
     if (playing) return pause();
-    if (t >= duration) seek(0);
+    if (clip && (t >= clip.end || t < clip.start)) seek(clip.start);
+    else if (t >= duration) seek(0);
+    await startPlayback();
+  }
+  async function startPlayback() {
     try {
       if (video.current) {
         video.current.playbackRate = rate;
@@ -168,6 +188,8 @@ function App() {
       warn("Choose a video file, such as an MP4.");
       return;
     }
+    selectClip(undefined);
+    showTools(false);
     annotate(false);
     pause();
     mark(undefined);
@@ -183,39 +205,65 @@ function App() {
     );
     set(stored ? JSON.parse(stored) : blank());
   }
-  async function detect(local = false) {
+  useEffect(() => {
+    if (!url) return;
+    if (!m.frames.length || !m.corners.length) void detect();
+    else if (!m.rallies.length && !m.analyzed) {
+      const savedDuration = m.frames.at(-1)!.t + 1 / 6;
+      set((old) => ({
+        ...old,
+        rallies: splitRallies(old.frames, savedDuration),
+        analyzed: true,
+      }));
+    }
+    return () => abort.current?.abort();
+  }, [url]);
+
+  async function detect(local = false, points = m.corners) {
     if (!file) return;
     pause();
+    selectClip(undefined);
     warn("");
     status(0);
     const controller = new AbortController();
     abort.current = controller;
+    const signal = controller.signal;
     try {
-      project(m.corners);
-      let frames;
+      let result;
       if (local) {
+        project(points);
         const data = new FormData();
         data.append("video", file);
-        data.append("corners", JSON.stringify(m.corners));
+        data.append("corners", JSON.stringify(points));
         const response = await fetch("/track", {
           method: "POST",
           body: data,
-          signal: controller.signal,
+          signal,
         });
         if (!response.ok)
-          throw Error("Local tracker failed. Check the Python terminal.");
-        frames = await response.json();
-      } else frames = await scan(url, m.corners, status, controller.signal);
-      if (!controller.signal.aborted)
-        set((old) => ({
-          ...old,
-          frames,
-          engine: local ? "YOLO" : "EfficientDet",
-        }));
+          throw Error("Local tracker failed. Try browser analysis.");
+        result = { frames: await response.json(), duration };
+      } else {
+        result = await scan(url, points, status, signal, (corners) => {
+          set((old) => ({ ...old, corners }));
+        });
+      }
+      if (signal.aborted) return;
+      const { frames, duration: total } = result;
+      const estimates = splitRallies(frames, total);
+      set((old) => ({
+        ...old,
+        frames,
+        analyzed: true,
+        rallies: old.rallies.some((r) => !r.estimated || r.winner !== undefined)
+          ? old.rallies
+          : estimates,
+        engine: local ? "YOLO" : "EfficientDet",
+      }));
     } catch (e) {
-      if (!controller.signal.aborted) warn(String(e));
+      if (!signal.aborted) warn(e instanceof Error ? e.message : String(e));
     } finally {
-      status(undefined);
+      if (abort.current === controller) status(undefined);
     }
   }
   function edit(i: number) {
@@ -226,7 +274,7 @@ function App() {
     );
     if (!input) return;
     const [a, b] = input.trim().split(/\s+/).map(Number);
-    const next = { ...r, start: a, end: b };
+    const next = { ...r, start: a, end: b, estimated: false };
     if (!validRally(m, next, duration, i))
       return warn("Choose a valid non-overlapping interval.");
     set({
@@ -236,7 +284,7 @@ function App() {
         .sort((a, b) => a.start - b.start),
     });
   }
-  const active = m.rallies.reduce((n, r) => n + r.end - r.start, 0);
+
   const busy = progress !== undefined;
   const p = m.frames.findLast((f) => f.t <= t);
   return (
@@ -320,7 +368,11 @@ function App() {
               onClick={() => rename(id)}
             >
               Player {id + 1} ({description(id)}){" "}
-              <strong>{m.rallies.filter((r) => r.winner === id).length}</strong>
+              {m.rallies.some((r) => r.winner !== undefined) && (
+                <strong>
+                  {m.rallies.filter((r) => r.winner === id).length}
+                </strong>
+              )}
               <Pencil />
             </button>
           ))}
@@ -330,7 +382,7 @@ function App() {
         <small className="block mb-3">
           {reading
             ? "Checking shirt colors…"
-            : "Shirt colors are estimates. Select a player to edit."}{" "}
+            : "Select a player to edit their label."}{" "}
           P1 starts far, P2 starts near.
         </small>
       )}
@@ -338,6 +390,12 @@ function App() {
         <button className="error" onClick={() => warn("")}>
           {error} ×
         </button>
+      )}
+      {!file && (
+        <p className="intro">
+          Drop a singles video filmed from behind the court. We�ll find the
+          corners, track both players and split the rallies for you.
+        </p>
       )}
       <section className="workspace">
         <div>
@@ -382,6 +440,7 @@ function App() {
                           engine: undefined,
                         });
                         setCal(undefined);
+                        void detect(false, next);
                         warn("");
                       } catch (e) {
                         warn(String(e));
@@ -413,13 +472,47 @@ function App() {
                         }}
                       />
                     ))}
+                  {!cal && m.corners.length === 4 && (
+                    <svg
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                    >
+                      <polygon
+                        points={m.corners
+                          .map(([x, y]) => x * 100 + "," + y * 100)
+                          .join(" ")}
+                        fill="none"
+                        stroke="#c1f868"
+                        strokeWidth=".35"
+                      />
+                      {[4.72 / 13.4, 1 - 4.72 / 13.4].map((v) => {
+                        const endpoints = [0, 1].map((u) =>
+                          screen(m.corners, [u, v]),
+                        );
+                        return (
+                          <polyline
+                            key={v}
+                            points={endpoints
+                              .map(([x, y]) => x * 100 + "," + y * 100)
+                              .join(" ")}
+                            stroke="white"
+                            strokeDasharray="1 1"
+                            strokeWidth=".25"
+                          />
+                        );
+                      })}
+                    </svg>
+                  )}
                   {(cal ?? m.corners).map(([x, y], i) => (
                     <b
-                      className="dot"
+                      className={
+                        "corner " + (i === 1 || i === 2 ? "right-edge" : "")
+                      }
                       key={i}
                       style={{ left: x * 100 + "%", top: y * 100 + "%" }}
                     >
-                      {i + 1}
+                      {["Far left", "Far right", "Near right", "Near left"][i]}
                     </b>
                   ))}
                 </div>
@@ -428,7 +521,7 @@ function App() {
               )}
             </div>
             <div className="controls">
-              {file && (
+              {file && tools && (
                 <div className="row mb-3">
                   <button
                     disabled={!!cal}
@@ -483,7 +576,10 @@ function App() {
                 max={duration}
                 step=".001"
                 value={t}
-                onChange={(e) => seek(+e.target.value)}
+                onChange={(e) => {
+                  selectClip(undefined);
+                  seek(+e.target.value);
+                }}
               />
               <div className="row">
                 <button title="Back 0.04s" onClick={() => jump(t - 0.04)}>
@@ -522,366 +618,400 @@ function App() {
               </div>
             </div>
           </article>
-          <article className="pad">
-            <div className="row">
-              <button
-                className="primary"
-                onClick={() => {
-                  if (start === undefined) return mark(t);
-                  const r = { start, end: t };
-                  if (!validRally(m, r, duration))
-                    return warn(
-                      "End after the start and avoid overlapping rallies.",
-                    );
-                  set({
-                    ...m,
-                    rallies: [...m.rallies, r].sort(
-                      (a, b) => a.start - b.start,
-                    ),
-                  });
-                  mark(undefined);
-                  view("Rallies");
-                  warn("");
-                }}
-              >
-                <Flag />
-                {start === undefined
-                  ? "Start rally"
-                  : "End rally · " + clock(start)}
-              </button>
-              {start !== undefined && (
-                <button onClick={() => mark(undefined)}>Cancel</button>
-              )}
-              <select
-                value={side}
-                onChange={(e) => player(+e.target.value as Side)}
-              >
-                {sides.map((id) => (
-                  <option value={id} key={id}>
-                    P{id + 1} ({description(id)})
-                  </option>
-                ))}
-              </select>
-              <select value={type} onChange={(e) => label(e.target.value)}>
-                {types.map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-              <button
-                onClick={() => {
-                  set({
-                    ...m,
-                    shots: [...m.shots, { t, side, type }].sort(
-                      (a, b) => a.t - b.t,
-                    ),
-                  });
-                  view("Shots");
-                  select("All");
-                }}
-              >
-                <Plus />
-                Log shot
-              </button>
-            </div>
-          </article>
-          {file && (
-            <article className="pad">
-              <h2>Player tracking</h2>
-              <p>
-                {cal
-                  ? "Click the " +
-                    ["far left", "far right", "near right", "near left"][
-                      cal.length
-                    ] +
-                    " singles corner in the video."
-                  : "Use a fixed camera behind the baseline. P1 starts at the far end. Calibration replaces previous tracks."}
-              </p>
-              <div className="row">
-                {busy ? (
-                  <>
-                    <span>Scanning {progress}%</span>
-                    <button onClick={() => abort.current?.abort()}>
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      onClick={() => {
-                        pause();
-                        setCal(cal ? undefined : []);
-                      }}
-                    >
-                      {cal ? "Cancel" : "Mark corners"}
-                    </button>
-                    <button
-                      disabled={!m.corners.length || !!cal}
-                      onClick={() => detect()}
-                    >
-                      <ScanLine />
-                      Track in browser
-                    </button>
-                    {["localhost", "127.0.0.1"].includes(location.hostname) && (
-                      <button
-                        disabled={!m.corners.length || !!cal}
-                        onClick={() => detect(true)}
-                      >
-                        Local YOLO
-                      </button>
-                    )}
-                    <button
-                      onClick={() =>
-                        set({
-                          ...m,
-                          switches: m.switches.includes(t)
-                            ? m.switches.filter((v) => v !== t)
-                            : [...m.switches, t],
-                        })
-                      }
-                    >
-                      <ArrowLeftRight />
-                      Switch ends
-                    </button>
-                  </>
-                )}
-              </div>
-              {m.switches.map((v) => (
-                <button
-                  key={v}
-                  onClick={() =>
-                    set({ ...m, switches: m.switches.filter((x) => x !== v) })
-                  }
-                >
-                  {clock(v)} ×
-                </button>
-              ))}
-              {!!p && <Court match={m} time={t} />}
-            </article>
+          {file && !!p && !busy && (
+            <details>
+              <summary>Watch movement from above</summary>
+              <Court match={m} time={t} />
+            </details>
           )}
         </div>
-        <article className="log">
-          <nav>
-            {["Rallies", "Shots"].map((v, i) => (
-              <button
-                key={v}
-                className={tab === v ? "chosen" : ""}
-                onClick={() => view(v)}
-              >
-                {v} {i ? m.shots.length : m.rallies.length}
-              </button>
-            ))}
-          </nav>
-          {tab === "Rallies" ? (
-            <>
-              {!m.rallies.length && (
-                <p>
-                  Mark the start and end of a rally during playback. Select its
-                  winner only when confirmed.
-                </p>
-              )}
-              {m.rallies.map((r, i) => (
-                <div
-                  key={i}
-                  className={"entry " + (current === i ? "current" : "")}
-                >
-                  <button className="event" onClick={() => jump(r.start)}>
-                    Rally {String(i + 1).padStart(2, "0")}
-                    <small>
-                      {clock(r.start)} · {+(r.end - r.start).toFixed(2)}s ·{" "}
-                      {
-                        m.shots.filter((s) => s.t >= r.start && s.t < r.end)
-                          .length
-                      }{" "}
-                      shots
-                    </small>
-                  </button>
-                  <select
-                    aria-label={`Rally ${i + 1} winner`}
-                    title={r.winner === undefined ? "Select winner" : description(r.winner)}
-                    value={r.winner ?? ""}
-                    onChange={(e) =>
+        {busy ? (
+          <article className="pad self-start" role="status">
+            <h2>
+              {m.corners.length
+                ? "Tracking both players�"
+                : "Finding the court�"}
+            </h2>
+            <p>
+              {m.corners.length
+                ? "Four corners marked. Preparing your rally clips."
+                : "Looking for the singles sidelines and back lines."}
+            </p>
+            <progress
+              className="w-full accent-lime-300"
+              max={100}
+              value={progress || undefined}
+            />
+            <div className="row justify-between mt-3">
+              <small>
+                {progress ? progress + "% complete" : "Keep this tab open"}
+              </small>
+              <button onClick={() => abort.current?.abort()}>Cancel</button>
+            </div>
+          </article>
+        ) : m.frames.length ? (
+          <Results
+            match={m}
+            description={description}
+            clip={clip}
+            playClip={playClip}
+            reset={() => {
+              pause();
+              selectClip(undefined);
+            }}
+          />
+        ) : (
+          <article className="pad self-start">
+            <h2>Analysis paused</h2>
+            <p>
+              Use a steady view of the whole court, with both players in frame.
+            </p>
+            <button onClick={() => detect()}>Try again</button>
+            <button
+              onClick={() => {
+                showTools(true);
+                setCal([]);
+                pause();
+              }}
+            >
+              Adjust corners
+            </button>
+          </article>
+        )}
+      </section>
+      {cal && (
+        <p role="status">
+          Select the{" "}
+          {["far left", "far right", "near right", "near left"][cal.length]}{" "}
+          corner on the video.{" "}
+          <button onClick={() => setCal(undefined)}>Cancel</button>
+        </p>
+      )}
+      {!busy && !!m.frames.length && <Maps match={m} clip={clip} />}
+      {!busy && (
+        <button
+          className="my-4"
+          aria-expanded={tools}
+          onClick={() => {
+            showTools(!tools);
+            setCal(undefined);
+            annotate(false);
+            selectClip(undefined);
+          }}
+        >
+          {tools ? "Hide editing tools" : "Edit rallies, shots or court"}
+        </button>
+      )}
+      {tools && !busy && (
+        <>
+          <section className="workspace">
+            <div>
+              <article className="pad">
+                <div className="row">
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      if (start === undefined) return mark(t);
+                      const r = { start, end: t };
+                      if (!validRally(m, r, duration))
+                        return warn(
+                          "End after the start and avoid overlapping rallies.",
+                        );
                       set({
                         ...m,
-                        rallies: m.rallies.map((v, j) =>
-                          i === j
-                            ? {
-                                ...v,
-                                winner:
-                                  e.target.value === ""
-                                    ? undefined
-                                    : (+e.target.value as Side),
-                              }
-                            : v,
+                        rallies: [...m.rallies, r].sort(
+                          (a, b) => a.start - b.start,
                         ),
-                      })
-                    }
+                      });
+                      mark(undefined);
+                      view("Rallies");
+                      warn("");
+                    }}
                   >
-                    <option value="">—</option>
+                    <Flag />
+                    {start === undefined
+                      ? "Start rally"
+                      : "End rally · " + clock(start)}
+                  </button>
+                  {start !== undefined && (
+                    <button onClick={() => mark(undefined)}>Cancel</button>
+                  )}
+                  <select
+                    value={side}
+                    onChange={(e) => player(+e.target.value as Side)}
+                  >
                     {sides.map((id) => (
-                      <option key={id} value={id}>
-                        P{id + 1}
+                      <option value={id} key={id}>
+                        P{id + 1} ({description(id)})
                       </option>
                     ))}
                   </select>
-                  <button title="Edit times" onClick={() => edit(i)}>
-                    <Pencil />
-                  </button>
+                  <select value={type} onChange={(e) => label(e.target.value)}>
+                    {types.map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
                   <button
-                    title="Delete rally"
-                    onClick={() =>
+                    onClick={() => {
                       set({
                         ...m,
-                        rallies: m.rallies.filter((_, j) => i !== j),
-                      })
-                    }
+                        shots: [...m.shots, { t, side, type }].sort(
+                          (a, b) => a.t - b.t,
+                        ),
+                      });
+                      view("Shots");
+                      select("All");
+                    }}
                   >
-                    <Trash2 />
+                    <Plus />
+                    Log shot
                   </button>
                 </div>
-              ))}
-            </>
-          ) : (
-            <>
-              <select
-                className="m-3"
-                value={filter}
-                onChange={(e) => select(e.target.value)}
-              >
-                {["All", ...types].map((v) => (
-                  <option key={v}>{v}</option>
+              </article>
+              {file && (
+                <article className="pad">
+                  <h2>Player tracking</h2>
+                  <p>
+                    {cal
+                      ? "Click the " +
+                        ["far left", "far right", "near right", "near left"][
+                          cal.length
+                        ] +
+                        " singles corner in the video."
+                      : "Use a fixed camera behind the baseline. P1 starts at the far end. Calibration replaces previous tracks."}
+                  </p>
+                  <div className="row">
+                    {busy ? (
+                      <>
+                        <span>Scanning {progress}%</span>
+                        <button onClick={() => abort.current?.abort()}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => {
+                            pause();
+                            setCal(cal ? undefined : []);
+                          }}
+                        >
+                          {cal ? "Cancel" : "Mark corners"}
+                        </button>
+                        <button
+                          disabled={!m.corners.length || !!cal}
+                          onClick={() => detect()}
+                        >
+                          <ScanLine />
+                          Track in browser
+                        </button>
+                        {["localhost", "127.0.0.1"].includes(
+                          location.hostname,
+                        ) && (
+                          <button
+                            disabled={!m.corners.length || !!cal}
+                            onClick={() => detect(true)}
+                          >
+                            Local YOLO
+                          </button>
+                        )}
+                        <button
+                          onClick={() =>
+                            set({
+                              ...m,
+                              switches: m.switches.includes(t)
+                                ? m.switches.filter((v) => v !== t)
+                                : [...m.switches, t],
+                            })
+                          }
+                        >
+                          <ArrowLeftRight />
+                          Switch ends
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {m.switches.map((v) => (
+                    <button
+                      key={v}
+                      onClick={() =>
+                        set({
+                          ...m,
+                          switches: m.switches.filter((x) => x !== v),
+                        })
+                      }
+                    >
+                      {clock(v)} ×
+                    </button>
+                  ))}
+                </article>
+              )}
+            </div>
+            <article className="log">
+              <nav>
+                {["Rallies", "Shots"].map((v, i) => (
+                  <button
+                    key={v}
+                    className={tab === v ? "chosen" : ""}
+                    onClick={() => view(v)}
+                  >
+                    {v} {i ? m.shots.length : m.rallies.length}
+                  </button>
                 ))}
-              </select>
-              {m.shots.map(
-                (s, i) =>
-                  (filter === "All" || s.type === filter) && (
-                    <div key={i} className="entry">
-                      <button className="event" onClick={() => jump(s.t)}>
-                        {clock(s.t)}.
-                        {String(Math.floor(s.t * 100) % 100).padStart(2, "0")}
-                      </button>
-                      <button
-                        className={"p" + s.side}
-                        onClick={() =>
-                          set({
-                            ...m,
-                            shots: m.shots.map((v, j) =>
-                              i === j ? { ...s, side: s.side ? 0 : 1 } : v,
-                            ),
-                          })
-                        }
-                      >
-                        P{s.side + 1}
+              </nav>
+              {tab === "Rallies" ? (
+                <>
+                  {!m.rallies.length && (
+                    <p>
+                      Mark the start and end of a rally during playback. Select
+                      its winner only when confirmed.
+                    </p>
+                  )}
+                  {m.rallies.map((r, i) => (
+                    <div
+                      key={i}
+                      className={"entry " + (current === i ? "current" : "")}
+                    >
+                      <button className="event" onClick={() => jump(r.start)}>
+                        Rally {String(i + 1).padStart(2, "0")}
+                        <small>
+                          {clock(r.start)} · {+(r.end - r.start).toFixed(2)}s ·{" "}
+                          {
+                            m.shots.filter((s) => s.t >= r.start && s.t < r.end)
+                              .length
+                          }{" "}
+                          shots
+                        </small>
                       </button>
                       <select
-                        value={s.type}
+                        aria-label={`Rally ${i + 1} winner`}
+                        title={
+                          r.winner === undefined
+                            ? "Select winner"
+                            : description(r.winner)
+                        }
+                        value={r.winner ?? ""}
                         onChange={(e) =>
                           set({
                             ...m,
-                            shots: m.shots.map((v, j) =>
-                              i === j ? { ...s, type: e.target.value } : v,
+                            rallies: m.rallies.map((v, j) =>
+                              i === j
+                                ? {
+                                    ...v,
+                                    winner:
+                                      e.target.value === ""
+                                        ? undefined
+                                        : (+e.target.value as Side),
+                                  }
+                                : v,
                             ),
                           })
                         }
                       >
-                        {types.map((v) => (
-                          <option key={v}>{v}</option>
+                        <option value="">—</option>
+                        {sides.map((id) => (
+                          <option key={id} value={id}>
+                            P{id + 1}
+                          </option>
                         ))}
                       </select>
+                      <button title="Edit times" onClick={() => edit(i)}>
+                        <Pencil />
+                      </button>
                       <button
-                        title="Delete shot"
+                        title="Delete rally"
                         onClick={() =>
                           set({
                             ...m,
-                            shots: m.shots.filter((_, j) => j !== i),
+                            rallies: m.rallies.filter((_, j) => i !== j),
                           })
                         }
                       >
                         <Trash2 />
                       </button>
                     </div>
-                  ),
+                  ))}
+                </>
+              ) : (
+                <>
+                  <select
+                    className="m-3"
+                    value={filter}
+                    onChange={(e) => select(e.target.value)}
+                  >
+                    {["All", ...types].map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                  {m.shots.map(
+                    (s, i) =>
+                      (filter === "All" || s.type === filter) && (
+                        <div key={i} className="entry">
+                          <button className="event" onClick={() => jump(s.t)}>
+                            {clock(s.t)}.
+                            {String(Math.floor(s.t * 100) % 100).padStart(
+                              2,
+                              "0",
+                            )}
+                          </button>
+                          <button
+                            className={"p" + s.side}
+                            onClick={() =>
+                              set({
+                                ...m,
+                                shots: m.shots.map((v, j) =>
+                                  i === j ? { ...s, side: s.side ? 0 : 1 } : v,
+                                ),
+                              })
+                            }
+                          >
+                            P{s.side + 1}
+                          </button>
+                          <select
+                            value={s.type}
+                            onChange={(e) =>
+                              set({
+                                ...m,
+                                shots: m.shots.map((v, j) =>
+                                  i === j ? { ...s, type: e.target.value } : v,
+                                ),
+                              })
+                            }
+                          >
+                            {types.map((v) => (
+                              <option key={v}>{v}</option>
+                            ))}
+                          </select>
+                          <button
+                            title="Delete shot"
+                            onClick={() =>
+                              set({
+                                ...m,
+                                shots: m.shots.filter((_, j) => j !== i),
+                              })
+                            }
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      ),
+                  )}
+                </>
               )}
-            </>
-          )}
-        </article>
-      </section>
-      <section className="metrics">
-        {[
-          ["Active time", clock(active)],
-          [
-            "Avg. rally",
-            m.rallies.length
-              ? (active / m.rallies.length).toFixed(1) + " s"
-              : "—",
-          ],
-          ["Shots logged", m.shots.length],
-          [
-            "Longest rally",
-            m.rallies.length
-              ? Math.max(...m.rallies.map((r) => r.end - r.start)).toFixed(1) +
-                " s"
-              : "—",
-          ],
-        ].map(([k, v]) => (
-          <article className="pad" key={k}>
-            <small>{k}</small>
-            <h2>{v}</h2>
-          </article>
-        ))}
-      </section>
-      <section className="grid md:grid-cols-2 gap-4">
-        {sides.map((id) => {
-          const { positions, distance, seconds } = measure(m, m.frames, id);
-          return (
-            <article key={id} className="pad">
-              <h2 className={"p" + id}>
-                Player {id + 1} ({description(id)})
-              </h2>
-              <p>
-                {seconds
-                  ? distance.toFixed(1) +
-                    " m estimated · " +
-                    (distance / seconds).toFixed(2) +
-                    " m/s · " +
-                    seconds.toFixed(1) +
-                    " s tracked"
-                  : "No continuous track"}{" "}
-              </p>
-              <Court match={m} time={t} heat={positions} />
-              <p>
-                Position samples ·{" "}
-                {m.frames.length
-                  ? Math.round((100 * positions.length) / m.frames.length) +
-                    "% coverage"
-                  : "Awaiting tracking"}{" "}
-                · Far end on left
-              </p>
-              <div className="row">
-                {types.map((v) => {
-                  const count = m.shots.filter(
-                    (s) => s.side === id && s.type === v,
-                  ).length;
-                  return count ? (
-                    <span key={v}>
-                      {v} {count}
-                    </span>
-                  ) : null;
-                })}
-              </div>
             </article>
-          );
-        })}
-      </section>
-      {m.rallies.length > 0 && (
-        <Suspense>
-          <RallyChart m={m} jump={jump} />
-        </Suspense>
+          </section>
+          {m.rallies.length > 0 && (
+            <Suspense>
+              <RallyChart m={m} jump={jump} />
+            </Suspense>
+          )}
+        </>
       )}
       <footer>
         {file
           ? "Events save in this browser for the same file."
           : "Simulated data for exploration. Open a recording to begin your own log."}{" "}
-        Scores count confirmed rally wins.
+        Rally times and player movement are estimates.
       </footer>
     </main>
   );
