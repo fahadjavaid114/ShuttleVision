@@ -20,6 +20,8 @@ export const types = [
 ];
 export type Shot = { t: number; side: Side; type: string };
 export type Match = {
+  shirts?: string[];
+  descriptions?: string[];
   shuttleMarks?: { t: number; point: Point }[];
   engine?: "YOLO" | "EfficientDet";
   rallies: Rally[];

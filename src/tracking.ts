@@ -24,6 +24,16 @@ export function project(corners: Point[]) {
     return [x / (x + cross(b, c, p)), y / (y + cross(d, c, p))];
   };
 }
+export async function createDetector() {
+  const { FilesetResolver, ObjectDetector } =
+    await import("@mediapipe/tasks-vision");
+  const wasm = await FilesetResolver.forVisionTasks("/wasm");
+  return ObjectDetector.createFromOptions(wasm, {
+    baseOptions: { modelAssetPath: "/player.tflite" },
+    scoreThreshold: 0.32,
+    categoryAllowlist: ["person"],
+  });
+}
 export async function scan(
   url: string,
   corners: Point[],
@@ -31,14 +41,7 @@ export async function scan(
   signal: AbortSignal,
 ) {
   const map = project(corners);
-  const { FilesetResolver, ObjectDetector } =
-    await import("@mediapipe/tasks-vision");
-  const wasm = await FilesetResolver.forVisionTasks("/wasm");
-  const detector = await ObjectDetector.createFromOptions(wasm, {
-    baseOptions: { modelAssetPath: "/player.tflite" },
-    scoreThreshold: 0.32,
-    categoryAllowlist: ["person"],
-  });
+  const detector = await createDetector();
   const video = document.createElement("video");
   video.muted = true;
   const frames: Frame[] = [];
