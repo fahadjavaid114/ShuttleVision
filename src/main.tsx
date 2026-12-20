@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Overlay } from "./Overlay";
+import { lazy, Suspense } from "react";
+const RallyChart = lazy(() => import("./RallyChart"));
 import {
   Activity,
   Upload,
@@ -290,6 +293,7 @@ function App() {
                     onEnded={() => play(false)}
                     onError={() => warn("Unsupported video. Try H.264 MP4.")}
                   />
+                  {!cal && m.corners.length === 4 && <Overlay m={m} t={t} />}
                   {(cal ?? m.corners).map(([x, y], i) => (
                     <b
                       className="dot"
@@ -692,6 +696,11 @@ function App() {
           );
         })}
       </section>
+      {m.rallies.length > 0 && (
+        <Suspense>
+          <RallyChart m={m} jump={jump} />
+        </Suspense>
+      )}
       <footer>
         {file
           ? "Events save in this browser for the same file. Export JSON for a backup."
