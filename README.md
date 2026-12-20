@@ -1,12 +1,20 @@
 # ShuttleVision
 
-A singles badminton video workspace for recording rallies, reviewing contacts and measuring court movement. The project reports observations with video timestamps and distinguishes manual records from estimates.
+[Open ShuttleVision](https://shuttlevision-fahad.vercel.app) · [Build checks](https://github.com/fahadjavaid114/ShuttleVision/actions/workflows/verify.yml)
 
-The React client runs on Vercel. Video analysis runs locally, with an optional Python tracking service.
+Review a singles badminton recording, map each player's movement and jump from a rally or shot back to the video. The interactive demo uses simulated match data.
 
-## [Open the dashboard](https://shuttlevision-fahad.vercel.app)
+![ShuttleVision demo with player trails, rally log and match statistics](docs/dashboard.png)
 
-The starting match is a simulation. Open a local singles video to start an empty log. The hosted app processes the recording in your browser. It stores events and position samples in local storage under the file name, size and modification time. Reopening the same file in the same browser restores the log. Clearing site data removes saved matches.
+## Try a recording
+
+Drag one video onto the dashboard or select **Drop rally video** to browse your files. For a quick test, download [this 10-second singles clip from RacketVision](https://huggingface.co/datasets/linfeng302/RacketVision/resolve/main/badminton/videos/match103_000.mp4?download=true). The far player wears red and the near player wears orange.
+
+| Automatic estimates | You record |
+| --- | --- |
+| Shirt colors, player positions, distance, speed and court occupancy | Court corners, changes of ends, rallies, winners, shots and shuttle marks |
+
+The hosted app processes video in your browser. Reopen the same file in the same browser to resume. The app identifies a recording by file name, size and modification time. Clearing site data removes saved matches.
 
 ### Review a recording
 
@@ -26,9 +34,17 @@ Movement totals span the recording, including breaks. Distance ignores gaps over
 
 Rallies, winners, contacts, shot types and shuttle positions are manually recorded. The app makes no coaching judgments. There is no automatic line calling or scoring.
 
-### Development
+## Development
 
-Use Node 24 and npm. Run `npm ci`, `npm test`, then `npm run dev`. Production builds use `npm run build`. Vercel deploys the Vite client from main.
+Use Node 24 and npm from the repository root.
+
+```sh
+npm ci
+npm test
+npm run dev
+```
+
+The React and TypeScript client uses Vite. MediaPipe runs player detection in the browser. The optional FastAPI service runs YOLO locally. GitHub Actions checks the tests, production build and Python syntax on pull requests and pushes to `main`. Vercel deploys the client from `main`.
 
 ### Optional local YOLO service
 
