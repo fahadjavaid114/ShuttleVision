@@ -1,6 +1,7 @@
 import { dominant, shirtColor } from "./shirts.ts";
 import type { Frame, Point } from "./model";
 import { detectCourt } from "./courtDetection.ts";
+import { width, height } from "./flights.ts";
 export function project(corners: Point[]) {
   const [a, b, c, d] = corners;
   const cross = (u: Point, v: Point, w: Point) =>
@@ -73,6 +74,7 @@ export async function scan(
         video.currentTime = t;
       });
       const players: (Point | null)[] = [null, null];
+      const boxes: Frame["boxes"] = [null, null];
       const candidates = detector
         .detect(video)
         .detections.flatMap(({ boundingBox: box }) => {
@@ -102,13 +104,18 @@ export async function scan(
         }
         if (players[id]) continue;
         players[id] = point;
+        boxes[id] = [
+          ((box.originX + box.width / 2) * width) / video.videoWidth,
+          (box.originY * height) / video.videoHeight,
+          (box.height * height) / video.videoHeight,
+        ];
         last[id] = point;
         if (votes[id].length < 36) {
           const color = shirtColor(ctx, video, box);
           if (color) votes[id].push(color);
         }
       }
-      frames.push({ t, players });
+      frames.push({ t, players, boxes });
       progress(Math.round((100 * (i + 1)) / Math.ceil(video.duration * 6)));
     }
     return {
@@ -116,6 +123,7 @@ export async function scan(
       duration: video.duration,
       shirts: votes.map((v) => dominant(v, 3)),
       calibrated: !!map,
+      court,
     };
   } finally {
     detector.close();

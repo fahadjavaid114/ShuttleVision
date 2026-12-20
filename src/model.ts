@@ -1,6 +1,7 @@
 export type Point = [number, number];
 export type Side = 0 | 1;
 export type Frame = {
+  boxes?: ([number, number, number] | null)[];
   t: number;
   players: (Point | null)[];
   shuttle?: Point | null;
@@ -23,7 +24,7 @@ export const types = [
   "Block",
   "Push",
 ];
-export type Shot = { t: number; side: Side; type: string };
+export type Shot = { t: number; side: Side; type: string; destination?: Point };
 export type Match = {
   analyzed?: boolean;
   shirts?: string[];
