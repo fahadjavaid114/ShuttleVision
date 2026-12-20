@@ -696,8 +696,8 @@ function App() {
                     </small>
                   </button>
                   <select
-                    title="Confirmed winner"
-                    style={{ maxWidth: 72 }}
+                    aria-label={`Rally ${i + 1} winner`}
+                    title={r.winner === undefined ? "Select winner" : description(r.winner)}
                     value={r.winner ?? ""}
                     onChange={(e) =>
                       set({
@@ -719,7 +719,7 @@ function App() {
                     <option value="">—</option>
                     {sides.map((id) => (
                       <option key={id} value={id}>
-                        P{id + 1} ({description(id)})
+                        P{id + 1}
                       </option>
                     ))}
                   </select>
