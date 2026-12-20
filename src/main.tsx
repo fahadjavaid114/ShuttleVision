@@ -264,11 +264,14 @@ function App() {
       {!file ? (
         <section className="welcome">
           <h1>Review your badminton video</h1>
-          <p>See where you moved and replay each rally.</p>
+          <p>Upload a single rally or several rallies in one video.</p>
           <button className="drop" onClick={() => picker.current?.click()}>
             <Upload />
             <strong>Drop a video here or browse files</strong>
-            <small>Choose Game or Freestyle after adding your video.</small>
+            <small>
+              Leave the breaks in so ShuttleVision can split the rallies into
+              clips for replay.
+            </small>
           </button>
           <small>Your recording stays in this browser.</small>
         </section>
