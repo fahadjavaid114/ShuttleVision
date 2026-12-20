@@ -25,7 +25,7 @@ Select a rally to play just that portion of the recording and see its measuremen
 - Rally boundaries come from bursts of movement separated by sustained pauses. A single burst keeps the whole recording together. Pauses, edits and players walking between points can cause missed or extra splits.
 - On a calibrated court, a second pass uses Mediabunny to decode consecutive video frames. The app looks for moving bright points and links them into potential shuttle flights. Flight speed in the image, apparent contact height and receiver position help distinguish fast downward smashes from slower drop shots received near the net. Select **Review estimated shots** to inspect the footage.
 - These rules are experimental. Motion blur, white clothing, partial flight paths and camera angle can lead to misses and false detections. Zero means none detected. If the browser cannot decode frames or the app cannot follow a flight, estimates are unavailable. Scoring remains outside the analysis.
-- Each player's movement map uses time per square. The shot map beneath it counts estimated receiving areas on the other half, including flights without a shot classification. It combines the last visible shuttle position across the picture with the receiver's estimated depth. Actual floor contact is unknown. Each map uses its own maximum, with green for low, yellow for medium and red for high.
+- Each player's movement map uses time per square. Each map uses its own maximum, with green for low, yellow for medium and red for high.
 - Processing happens in the browser. Results last for the current recording in this tab. The automatic interface does not load earlier manual annotations.
 
 ## Development

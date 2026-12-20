@@ -24,7 +24,7 @@ export const types = [
   "Block",
   "Push",
 ];
-export type Shot = { t: number; side: Side; type: string; destination?: Point };
+export type Shot = { t: number; side: Side; type: string };
 export type Match = {
   analyzed?: boolean;
   shirts?: string[];

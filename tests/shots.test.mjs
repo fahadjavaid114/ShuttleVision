@@ -41,16 +41,15 @@ test("a fast downward flight and a slower front-court flight count separately", 
   assert.equal(smash.type, "Smash");
   assert.equal(drop.type, "Drop");
   assert.equal(smash.side, 0);
-  assert.equal(drop.destination[1], 0.61);
+  assert.equal(drop.side, 0);
   assert.equal(
     shotsFrom([path(0.32), path(0.32)], players(0.85), court).shots.length,
     1,
   );
 });
-test("a near player's flight maps to the far player's half", () => {
+test("a near player's shot is credited to player two", () => {
   const shot = classify(path(0.4, true), players(0.88), court);
   assert.equal(shot.side, 1);
-  assert.equal(shot.destination[1], 0.1);
 });
 test("unobserved receivers and static markings do not create shots", () => {
   assert.equal(classify(path(0.32), [], court), null);

@@ -159,12 +159,10 @@ export function classify(
     )
       continue;
     const depth = receiver.players[other]![1];
-    // Use lateral shuttle position at the receiver's estimated depth.
+    // Reject candidate flights ending outside the singles sidelines.
     const left = screen(corners, [0, depth])[0],
       right = screen(corners, [1, depth])[0];
-    const across = (last.x / width - left) / (right - left);
-    if (across < 0 || across > 1) continue;
-    const destination: Point = [across, depth];
+    if (last.x / width < left || last.x / width > right) continue;
     const fromBack = Math.abs(hitter.players[side]![1] - 0.5) > 0.2;
     const travel =
       dt +
@@ -184,7 +182,7 @@ export function classify(
       else if (Math.abs(depth - 0.5) < 0.19 && travel >= 0.36 && speed < 385)
         type = "Drop";
     }
-    return { side, type, t: first.t, destination };
+    return { side, type, t: first.t };
   }
   return null;
 }

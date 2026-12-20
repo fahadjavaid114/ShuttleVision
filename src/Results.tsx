@@ -1,6 +1,6 @@
 import { Play } from "lucide-react";
 import { clock, measure, type Match, type Side, type Rally } from "./model";
-import { Court, heatScale, ShotMap } from "./Court";
+import { Court, heatScale } from "./Court";
 import { useMemo } from "react";
 
 export function Results({
@@ -259,16 +259,6 @@ export function Maps({ match, clip }: { match: Match; clip?: Rally }) {
             ) : (
               <p>No positions found.</p>
             )}
-            <ShotMap
-              side={id as Side}
-              shots={match.shots.flatMap((s) =>
-                s.side === id &&
-                s.destination &&
-                (!clip || (s.t >= clip.start && s.t < clip.end))
-                  ? [s.destination]
-                  : [],
-              )}
-            />
           </article>
         ))}
       </div>
