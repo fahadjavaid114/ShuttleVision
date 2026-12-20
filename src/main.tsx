@@ -29,6 +29,7 @@ function App() {
   const [clip, selectClip] = useState<Rally>();
   const [url, source] = useState("");
   const [progress, status] = useState<number>();
+  const [checkingShots, checkShots] = useState(false);
   const [error, warn] = useState("");
   const [t, time] = useState(0);
   const [duration, length] = useState(0);
@@ -61,6 +62,7 @@ function App() {
   async function analyze(selection: Mode) {
     if (!file || busy) return;
     setMode(selection);
+    checkShots(false);
     status(0);
     warn("");
     const controller = new AbortController();
@@ -81,8 +83,28 @@ function App() {
         result.calibrated,
       );
       length(result.duration);
+      let strokes: Pick<Match, "shots"> | undefined;
+      if (result.court && result.frames.some((f) => f.players.every(Boolean))) {
+        checkShots(true);
+        status(0);
+        try {
+          const { shotScan } = await import("./shotScan");
+          strokes = await shotScan(
+            file,
+            result.frames,
+            result.court,
+            result.duration,
+            signal,
+            status,
+          );
+        } catch {
+          // Preserve player tracking when the browser lacks a compatible frame decoder.
+        }
+        if (signal.aborted) return;
+      }
       set((old) => ({
         ...old,
+        shots: strokes?.shots ?? [],
         frames: result.frames,
         rallies,
         shirts: result.shirts,
@@ -425,14 +447,18 @@ function App() {
             {busy ? (
               <article className="pad self-start" role="status">
                 <h2>
-                  {mode === "Game" && !court && !progress
-                    ? "Finding the court…"
-                    : "Looking for movement…"}
+                  {checkingShots
+                    ? "Checking shuttle flights…"
+                    : mode === "Game" && !court && !progress
+                      ? "Finding the court…"
+                      : "Looking for movement…"}
                 </h2>
                 <p>
-                  {court
-                    ? "Four corners marked. Preparing your rally clips."
-                    : "We’re checking the footage for players and breaks in play."}
+                  {checkingShots
+                    ? "Looking for smashes and drop shots."
+                    : court
+                      ? "Four corners marked. Preparing your rally clips."
+                      : "We’re checking the footage for players and breaks in play."}
                 </p>
                 <progress
                   className="w-full accent-lime-300"
@@ -465,6 +491,11 @@ function App() {
                 description={description}
                 clip={clip}
                 playClip={playClip}
+                review={(t) => {
+                  selectClip(undefined);
+                  seek(Math.max(0, t - 0.5));
+                  void startPlayback();
+                }}
                 reset={() => {
                   pause();
                   selectClip(undefined);

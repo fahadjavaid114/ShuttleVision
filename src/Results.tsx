@@ -1,6 +1,6 @@
 import { Play } from "lucide-react";
 import { clock, measure, type Match, type Side, type Rally } from "./model";
-import { Court, heatScale } from "./Court";
+import { Court, heatScale, ShotMap } from "./Court";
 import { useMemo } from "react";
 
 export function Results({
@@ -11,6 +11,7 @@ export function Results({
   clip,
   playClip,
   reset,
+  review,
 }: {
   game: boolean;
   duration: number;
@@ -19,6 +20,7 @@ export function Results({
   clip?: Rally;
   playClip: (r: Rally) => void;
   reset: () => void;
+  review: (t: number) => void;
 }) {
   const calibrated = match.corners.length === 4;
   const stats = useMemo(() => {
@@ -36,12 +38,18 @@ export function Results({
             distance: 0,
           };
       const zones = [0, 0, 0];
+      const included = (t: number) =>
+        !clip || (t >= clip.start && t < clip.end);
+      const shots = match.shots.filter((s) => s.side === id && included(s.t));
+      const measured = shots.length > 0;
       for (const [x, y] of data.positions)
         zones[
           Math.min(2, Math.floor(calibrated ? Math.abs(y - 0.5) * 6 : x * 3))
         ]++;
       return {
         ...data,
+        shots,
+        measured,
         coverage: Math.round(
           (100 * data.positions.length) / Math.max(1, frames.length),
         ),
@@ -100,43 +108,87 @@ export function Results({
                 " seconds in clips"
               : "Sorry, we couldn’t separate the rallies reliably."}
         </p>
-        {stats.map(({ seconds, distance, coverage, zone }, i) => (
-          <div className="player-result" key={i}>
-            <h3 className={"p" + i}>
-              P{i + 1} · {description(i as Side)}
-            </h3>
-            {!coverage ? (
-              <p>Sorry, we couldn’t follow this player clearly.</p>
-            ) : !calibrated ? (
-              <>
-                <p>
-                  In view for about{" "}
-                  {(
-                    ((clip ? clip.end - clip.start : duration) * coverage) /
-                    100
-                  ).toFixed(1)}{" "}
-                  seconds.
-                </p>
-                <p>Seen most often in the {zone} of the picture.</p>
-              </>
-            ) : seconds > 0 && coverage >= 25 ? (
-              <>
-                <strong>{distance.toFixed(1)} m</strong> moved
-                <p>
-                  Average speed {((distance / seconds) * 3.6).toFixed(1)} km/h
-                </p>
-                <p>Spent the most time {zone}.</p>
-              </>
-            ) : (
-              <p>Too little visible movement to measure.</p>
-            )}
-            <small>Visible for {coverage}% of the footage</small>
-          </div>
-        ))}
+        {stats.map(
+          ({ seconds, distance, coverage, zone, shots, measured }, i) => (
+            <div className="player-result" key={i}>
+              <h3 className={"p" + i}>
+                P{i + 1} · {description(i as Side)}
+              </h3>
+              {!coverage ? (
+                <p>Sorry, we couldn’t follow this player clearly.</p>
+              ) : !calibrated ? (
+                <>
+                  <p>
+                    In view for about{" "}
+                    {(
+                      ((clip ? clip.end - clip.start : duration) * coverage) /
+                      100
+                    ).toFixed(1)}{" "}
+                    seconds.
+                  </p>
+                  <p>Seen most often in the {zone} of the picture.</p>
+                </>
+              ) : seconds > 0 && coverage >= 25 ? (
+                <>
+                  <strong>{distance.toFixed(1)} m</strong> moved
+                  <p>
+                    Average speed {((distance / seconds) * 3.6).toFixed(1)} km/h
+                  </p>
+                  <p>Spent the most time {zone}.</p>
+                </>
+              ) : (
+                <p>Too little visible movement to measure.</p>
+              )}
+              <small>Visible for {coverage}% of the footage</small>
+              {calibrated && (
+                <div className="mt-3">
+                  {measured ? (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(["Smash", "Drop"] as const).map((type) => {
+                          const events = shots.filter((s) => s.type === type);
+                          return (
+                            <div
+                              className="rounded-lg bg-black/20 p-2"
+                              key={type}
+                            >
+                              <small>
+                                {type === "Smash" ? "Smashes" : "Drop shots"}
+                              </small>
+                              <div className="text-xl font-semibold">
+                                {events.length}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {shots.length > 0 && (
+                        <details>
+                          <summary>Review estimated shots</summary>
+                          <div className="row">
+                            {shots.map((s) => (
+                              <button key={s.t} onClick={() => review(s.t)}>
+                                <Play />
+                                {s.type === "Other" ? "Shot" : s.type} ·{" "}
+                                {clock(s.t)}
+                              </button>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                    </>
+                  ) : (
+                    <small>Smashes and drops · Couldn’t estimate</small>
+                  )}
+                </div>
+              )}
+            </div>
+          ),
+        )}
         <small>
           {calibrated
-            ? "Estimates use the parts where each player was visible."
-            : "Camera movement and people crossing paths can affect the estimates."}
+            ? "Experimental shot counts use visible shuttle flights. A zero means none detected. Fast or hidden shots may be missed."
+            : "Smash and drop estimates need a marked court and a visible shuttle."}
         </small>
       </article>
       <article className="pad">
@@ -207,6 +259,16 @@ export function Maps({ match, clip }: { match: Match; clip?: Rally }) {
             ) : (
               <p>No positions found.</p>
             )}
+            <ShotMap
+              side={id as Side}
+              shots={match.shots.flatMap((s) =>
+                s.side === id &&
+                s.destination &&
+                (!clip || (s.t >= clip.start && s.t < clip.end))
+                  ? [s.destination]
+                  : [],
+              )}
+            />
           </article>
         ))}
       </div>
