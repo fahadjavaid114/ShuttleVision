@@ -1,3 +1,4 @@
+import { dominant, shirtColor } from "./shirts.ts";
 import type { Frame, Point } from "./model";
 import { detectCourt } from "./courtDetection.ts";
 export function project(corners: Point[]) {
@@ -37,7 +38,7 @@ export async function createDetector() {
 }
 export async function scan(
   url: string,
-  corners: Point[],
+  game: boolean,
   progress: (v: number) => void,
   signal: AbortSignal,
   onCourt: (points: Point[]) => void,
@@ -54,14 +55,15 @@ export async function scan(
     });
     if (!Number.isFinite(video.duration) || video.duration <= 0)
       throw Error("Try a recorded MP4 with a known duration.");
-    const court = corners.length ? corners : await detectCourt(video, signal);
+    const court = game ? await detectCourt(video, signal) : undefined;
     signal.throwIfAborted();
-    if (!court)
-      throw Error(
-        "Couldn’t see all four corners clearly. Try a steady full-court video or adjust the corners below.",
-      );
-    const map = project(court);
-    onCourt(court);
+    const map = court ? project(court) : null;
+    onCourt(court ?? []);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 16;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const votes: string[][] = [[], []];
+    const last: (Point | null)[] = [null, null];
     for (let i = 0; i / 6 < video.duration; i++) {
       signal.throwIfAborted();
       const t = i / 6;
@@ -71,20 +73,50 @@ export async function scan(
         video.currentTime = t;
       });
       const players: (Point | null)[] = [null, null];
-      for (const detection of detector.detect(video).detections) {
-        const box = detection.boundingBox;
-        if (!box) continue;
-        const [x, y] = map([
-          (box.originX + box.width / 2) / video.videoWidth,
-          (box.originY + box.height) / video.videoHeight,
-        ]);
-        if (x >= 0 && x <= 1 && y >= 0 && y <= 1)
-          players[Number(y >= 0.5)] ??= [x, y];
+      const candidates = detector
+        .detect(video)
+        .detections.flatMap(({ boundingBox: box }) => {
+          if (!box || box.height < video.videoHeight * 0.055) return [];
+          const raw: Point = [
+            (box.originX + box.width / 2) / video.videoWidth,
+            Math.min(1, (box.originY + box.height) / video.videoHeight),
+          ];
+          const point = map ? map(raw) : raw;
+          if (!point.every((v) => v >= 0 && v <= 1)) return [];
+          return [{ point, box }];
+        });
+      if (!map) candidates.sort((a, b) => b.box.height - a.box.height);
+      for (const { point, box } of candidates) {
+        let id = Number(point[1] >= 0.5);
+        if (!map) {
+          if (players[0] && players[1]) break;
+          // Follow the nearest previous position even when the camera is side-on.
+          const costs = last.map((p, j) =>
+            players[j]
+              ? Infinity
+              : p
+                ? Math.hypot(p[0] - point[0], p[1] - point[1])
+                : 0.32,
+          );
+          id = Number(costs[1] < costs[0]);
+        }
+        if (players[id]) continue;
+        players[id] = point;
+        last[id] = point;
+        if (votes[id].length < 36) {
+          const color = shirtColor(ctx, video, box);
+          if (color) votes[id].push(color);
+        }
       }
       frames.push({ t, players });
       progress(Math.round((100 * (i + 1)) / Math.ceil(video.duration * 6)));
     }
-    return { frames, duration: video.duration };
+    return {
+      frames,
+      duration: video.duration,
+      shirts: votes.map((v) => dominant(v, 3)),
+      calibrated: !!map,
+    };
   } finally {
     detector.close();
     video.removeAttribute("src");

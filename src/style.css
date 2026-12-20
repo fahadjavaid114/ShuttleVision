@@ -125,7 +125,63 @@ article {
 .film {
   position: relative;
   max-width: 100%;
-  cursor: crosshair;
+}
+.welcome {
+  max-width: 760px;
+  margin: clamp(36px, 10vh, 130px) auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.welcome h1 {
+  font-size: clamp(29px, 4vw, 44px);
+  line-height: 1.14;
+  margin: 12px 0;
+}
+.welcome p {
+  font-size: 17px;
+}
+.welcome button {
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  background: #151c20;
+  padding: 36px 20px;
+  border-radius: 18px;
+}
+.welcome button:is(:hover, :focus-visible) {
+  border-color: var(--lime);
+  background: #1b2925;
+}
+.welcome button svg {
+  color: var(--lime);
+  width: 32px;
+  height: 32px;
+}
+.welcome .drop {
+  width: 100%;
+  margin: 32px auto 16px;
+  border: 2px dashed #52755e;
+  min-height: 235px;
+}
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 18px;
+  margin: 32px 0;
+}
+.options span {
+  font-size: 15px;
+  color: #c1cdcc;
+  font-weight: 400;
+}
+.notice {
+  border-left: 2px solid #f7c778;
+  padding-left: 12px;
+  color: #f7d99e;
+}
+.title > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .workspace {
   align-items: start;

@@ -4,38 +4,69 @@ import { Court } from "./Court";
 import { useMemo } from "react";
 
 export function Results({
+  game,
+  duration,
   match,
   description,
   clip,
   playClip,
   reset,
 }: {
+  game: boolean;
+  duration: number;
   match: Match;
   description: (id: Side) => string;
   clip?: Rally;
   playClip: (r: Rally) => void;
   reset: () => void;
 }) {
+  const calibrated = match.corners.length === 4;
   const stats = useMemo(() => {
     const frames = clip
       ? match.frames.filter((f) => f.t >= clip.start && f.t < clip.end)
       : match.frames;
     return ([0, 1] as const).map((id) => {
-      const data = measure(match, frames, id);
+      const data = calibrated
+        ? measure(match, frames, id)
+        : {
+            positions: frames.flatMap((f) =>
+              f.players[id] ? [f.players[id]!] : [],
+            ),
+            seconds: 0,
+            distance: 0,
+          };
       const zones = [0, 0, 0];
-      for (const [, y] of data.positions)
-        zones[Math.min(2, Math.floor(Math.abs(y - 0.5) * 6))]++;
+      for (const [x, y] of data.positions)
+        zones[
+          Math.min(2, Math.floor(calibrated ? Math.abs(y - 0.5) * 6 : x * 3))
+        ]++;
       return {
         ...data,
         coverage: Math.round(
           (100 * data.positions.length) / Math.max(1, frames.length),
         ),
-        zone: ["near the net", "in midcourt", "near the back line"][
-          zones.indexOf(Math.max(...zones))
-        ],
+        zone: (calibrated
+          ? ["near the net", "in midcourt", "near the back line"]
+          : ["left", "middle", "right"])[zones.indexOf(Math.max(...zones))],
       };
     });
-  }, [match, clip]);
+  }, [match, clip, calibrated]);
+  if (!stats.some((s) => s.coverage))
+    return (
+      <aside className="results">
+        <article className="pad">
+          <h2>{clock(duration)} video</h2>
+          <p className="notice">
+            Sorry, we couldn’t see the players clearly enough to measure
+            movement or find rallies.
+          </p>
+          <p>
+            You can still watch the video. For clearer results, keep both
+            players in view and rest the camera on a steady surface.
+          </p>
+        </article>
+      </aside>
+    );
   return (
     <aside className="results">
       <article className="pad">
@@ -47,6 +78,15 @@ export function Results({
           </h2>
           {clip && <button onClick={reset}>Full video</button>}
         </div>
+        <p>Video length · {clock(duration)}</p>
+        {!calibrated && (
+          <p className="notice">
+            {game
+              ? "Sorry, we couldn’t confirm all four corners. Showing what we could see in the video."
+              : "Freestyle tracks movement in the picture."}{" "}
+            Distance and speed need a clear view of a marked court.
+          </p>
+        )}
         <p>
           {clip
             ? (clip.end - clip.start).toFixed(1) + " seconds"
@@ -57,15 +97,29 @@ export function Results({
                 match.rallies
                   .reduce((s, r) => s + r.end - r.start, 0)
                   .toFixed(1) +
-                " seconds of play"
-              : "No clear rally found"}
+                " seconds in clips"
+              : "Sorry, we couldn’t separate the rallies reliably."}
         </p>
         {stats.map(({ seconds, distance, coverage, zone }, i) => (
           <div className="player-result" key={i}>
             <h3 className={"p" + i}>
               P{i + 1} · {description(i as Side)}
             </h3>
-            {seconds > 0 && coverage >= 25 ? (
+            {!coverage ? (
+              <p>Sorry, we couldn’t follow this player clearly.</p>
+            ) : !calibrated ? (
+              <>
+                <p>
+                  In view for about{" "}
+                  {(
+                    ((clip ? clip.end - clip.start : duration) * coverage) /
+                    100
+                  ).toFixed(1)}{" "}
+                  seconds.
+                </p>
+                <p>Seen most often in the {zone} of the picture.</p>
+              </>
+            ) : seconds > 0 && coverage >= 25 ? (
               <>
                 <strong>{distance.toFixed(1)} m</strong> moved
                 <p>
@@ -79,7 +133,11 @@ export function Results({
             <small>Visible for {coverage}% of the footage</small>
           </div>
         ))}
-        <small>Estimates use the parts where each player was visible.</small>
+        <small>
+          {calibrated
+            ? "Estimates use the parts where each player was visible."
+            : "Camera movement and people crossing paths can affect the estimates."}
+        </small>
       </article>
       <article className="pad">
         <h2>Rally clips</h2>

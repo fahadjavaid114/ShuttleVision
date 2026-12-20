@@ -2,6 +2,8 @@ import { identity, type Match } from "./model";
 
 import { screen } from "./geometry";
 export function Overlay({ m, t }: { m: Match; t: number }) {
+  const position = (point: [number, number]) =>
+    m.corners.length === 4 ? screen(m.corners, point) : point;
   const index = m.frames.findLastIndex((f) => f.t <= t);
   const last = m.frames[index];
   if (!last || t - last.t > 0.35) return null;
@@ -10,14 +12,14 @@ export function Overlay({ m, t }: { m: Match; t: number }) {
       {last.players.map((pt, s) => {
         if (!pt) return null;
         const id = identity(m, t, s);
-        const [x, y] = screen(m.corners, pt);
+        const [x, y] = position(pt);
         const color = id ? "#73d9ff" : "#c1f868";
         return (
           <div key={id}>
             {m.frames.slice(Math.max(0, index - 9), index).map((f, i) => {
               const prev = f.players[s];
               if (!prev || identity(m, f.t, s) !== id) return null;
-              const [a, b] = screen(m.corners, prev);
+              const [a, b] = position(prev);
               return (
                 <span
                   key={i}

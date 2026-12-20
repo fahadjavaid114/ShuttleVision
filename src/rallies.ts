@@ -2,7 +2,11 @@ import type { Frame, Rally } from "./model";
 
 // Compare positions over half a second to reduce detector jitter.
 // Require a sustained lull between bursts, keeping quiet moments within a rally.
-export function splitRallies(frames: Frame[], duration: number): Rally[] {
+export function splitRallies(
+  frames: Frame[],
+  duration: number,
+  calibrated = true,
+): Rally[] {
   if (!Number.isFinite(duration) || duration <= 0) return [];
   const bursts: { start: number; end: number; hits: number }[] = [];
   let visible = 0;
@@ -16,7 +20,12 @@ export function splitRallies(frames: Frame[], duration: number): Rally[] {
       const a = before.players[id],
         b = after.players[id];
       if (!a || !b) continue;
-      const speed = Math.hypot((b[0] - a[0]) * 5.18, (b[1] - a[1]) * 13.4) / dt;
+      const dx = b[0] - a[0],
+        dy = b[1] - a[1];
+      // In open spaces, detect activity relative to frame size only.
+      const speed = calibrated
+        ? Math.hypot(dx * 5.18, dy * 13.4) / dt
+        : Math.hypot(dx, dy) / dt / 0.065;
       if (speed < 10) speeds.push(speed);
     }
     if (!speeds.length) continue;
