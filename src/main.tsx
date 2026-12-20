@@ -99,6 +99,8 @@ function App() {
   const [progress, status] = useState<number>();
   const [error, warn] = useState("");
   const video = useRef<HTMLVideoElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const key = file
     ? "sv:" + file.name + ":" + file.size + ":" + file.lastModified
@@ -158,6 +160,14 @@ function App() {
     }
   }
   function open(f: File) {
+    if (busy) return;
+    if (
+      !f.type.startsWith("video/") &&
+      !/\.(mp4|webm|mov|m4v|ogv|mkv)$/i.test(f.name)
+    ) {
+      warn("Choose a video file, such as an MP4.");
+      return;
+    }
     annotate(false);
     pause();
     mark(undefined);
@@ -230,7 +240,31 @@ function App() {
   const busy = progress !== undefined;
   const p = m.frames.findLast((f) => f.t <= t);
   return (
-    <main>
+    <main
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = busy ? "none" : "copy";
+        setDragging(!busy);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (busy) return;
+        const files = e.dataTransfer.files;
+        if (files.length !== 1) return warn("Drop one rally video at a time.");
+        open(files[0]);
+      }}
+    >
+      {dragging && (
+        <div className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-xl border-2 border-dashed border-[#c1f868] bg-black/80 text-xl text-[#c1f868]">
+          Drop rally video
+        </div>
+      )}
       <header>
         <div className="flex items-center gap-4">
           <div className="brand">
@@ -248,21 +282,26 @@ function App() {
           </a>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <label className="primary">
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => picker.current?.click()}
+          >
             <Upload />
-            Open video
-            <input
-              hidden
-              disabled={busy}
-              type="file"
-              accept="video/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) open(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
+            Drop rally video
+          </button>
+          <input
+            ref={picker}
+            hidden
+            disabled={busy}
+            type="file"
+            accept="video/*"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) open(f);
+              e.target.value = "";
+            }}
+          />
         </div>
       </header>
       <div className="title">
