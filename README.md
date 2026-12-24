@@ -1,6 +1,8 @@
 # ShuttleVision
 
-[Open ShuttleVision](https://shuttlevision-fahad.vercel.app) · [Build checks](https://github.com/fahadjavaid114/ShuttleVision/actions/workflows/verify.yml)
+**Live demo:** [https://shuttlevision-fahad.vercel.app](https://shuttlevision-fahad.vercel.app)
+
+[Build checks](https://github.com/fahadjavaid114/ShuttleVision/actions/workflows/verify.yml)
 
 Drop a badminton recording into the dashboard and choose **Game** or **Freestyle**. The browser automatically tracks visible players and looks for breaks between rallies. The opening screen contains no sample scores or rallies.
 
@@ -28,7 +30,14 @@ Select a rally to play just that portion of the recording and see its measuremen
 - Each player's movement map uses time per square. Each map uses its own maximum, with green for low, yellow for medium and red for high.
 - Processing happens in the browser. Results last for the current recording in this tab. The automatic interface does not load earlier manual annotations.
 
-## Development
+## Local run setup
+
+Clone the repository (or download its ZIP and open the extracted folder):
+
+```sh
+git clone https://github.com/fahadjavaid114/ShuttleVision.git
+cd ShuttleVision
+```
 
 Use Node 24 and npm from the repository root.
 
